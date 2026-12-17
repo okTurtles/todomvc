@@ -14,6 +14,8 @@ src/chelonia/lists-model.ts the lists schema and its one reducer, both pure
 src/chelonia/todos.ts       the todos slot and the six writes
 src/chelonia/todos-model.ts the schema and the reducers, both pure
 src/chelonia/offline.ts     the queue for writes made while the server is away
+src/chelonia/server-messages.ts
+                            what the server sends the account, until dismissed
 src/chelonia/requests.ts    every request the app sends, kept for the explainer
 src/explainer.ts            the steps of the How it works panel and their evidence
 src/types.ts                the shapes the app passes around

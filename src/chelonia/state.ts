@@ -1,11 +1,12 @@
 import sbp from '@sbp/sbp'
 import { reactive, watch } from 'vue'
 import type { ChelRootState } from '@chelonia/lib/types'
+import type { ServerMessage } from '@chelonia/lib/pubsub'
 import type { LoggedIn, PendingWrite } from '../types.ts'
 
 const STORAGE_KEY = 'todomvc/chelonia-state'
 
-// Chelonia's root state plus the three fields this app adds. All optional:
+// Chelonia's root state plus the four fields this app adds. All optional:
 // each one is deleted or absent until something sets it.
 export type TodomvcState = ChelRootState & {
   loggedIn?: LoggedIn
@@ -13,6 +14,8 @@ export type TodomvcState = ChelRootState & {
   // sent, and the notice about one it refused. See offline.ts.
   pendingWrites?: readonly PendingWrite[]
   rejectedWrite?: string
+  // What the server sent this account, until dismissed. See server-messages.ts.
+  serverMessages?: readonly ServerMessage[]
 }
 
 function loadSaved (): TodomvcState | null {
@@ -72,4 +75,5 @@ window.addEventListener('storage', (e) => {
   stopWatching?.()
   stopWatching = null
   delete state.loggedIn
+  delete state.serverMessages
 })

@@ -10,6 +10,7 @@ import AuthView from './AuthView.vue'
 import Explainer from './Explainer.vue'
 import JoinView from './JoinView.vue'
 import ListsBar from './ListsBar.vue'
+import ServerMessages from './ServerMessages.vue'
 import TodoApp from './TodoApp.vue'
 
 const props = defineProps({
@@ -76,6 +77,7 @@ async function onLogout (): Promise<void> {
       reload this page.
     </p>
     <template v-else-if="loggedIn">
+      <ServerMessages />
       <JoinView v-if="invite" :invite="invite" @done="onJoined" />
       <AccountPanel v-else-if="showAccount" @close="showAccount = false" />
       <template v-else>

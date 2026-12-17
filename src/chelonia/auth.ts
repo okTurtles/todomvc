@@ -353,6 +353,9 @@ export async function restoreSession (): Promise<ContractID | null> {
   const identityContractID = state.loggedIn?.identityContractID
   if (!identityContractID) return null
 
+  // The keys are already saved, so the first SUB can carry the authorization.
+  // See enterSession.
+  sbp('chelonia/pubsub/setIdentity', identityContractID)
   await retainOrSync(identityContractID)
   sbp('chelonia/kv/refreshFilters')
   await loadListsAndQueue(identityContractID)
@@ -361,6 +364,11 @@ export async function restoreSession (): Promise<ContractID | null> {
 
 async function enterSession (identityContractID: ContractID): Promise<void> {
   state.loggedIn = { identityContractID }
+  // Each SUB to the identity contract now carries a shelter authorization, so
+  // the server can send this account its own messages (server-messages.ts).
+  // Only after retain: on login, the `#sak` that signs it comes out of the
+  // contract when it syncs. chelonia/reset in logout turns it off.
+  sbp('chelonia/pubsub/setIdentity', identityContractID)
   // The slot's `match` reads loggedIn, which Chelonia cannot watch.
   sbp('chelonia/kv/refreshFilters')
   await sbp('chelonia/contract/wait', [identityContractID])
@@ -518,6 +526,7 @@ export async function logout (): Promise<void> {
   // whoever logs in next.
   clearSavedState()
   delete state.loggedIn
+  delete state.serverMessages
   try {
     await sbp('chelonia/reset', { contracts: {} })
     sbp('chelonia/kv/refreshFilters')
