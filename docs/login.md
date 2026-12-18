@@ -64,7 +64,13 @@ other three.
    and `iek`: their public halves stay in the contract, and the secrets are
    worked out from the password again when they are needed. Nothing derived
    from the password is left in the browser after this.
-6. Create the account's first list. See [sharing.md](sharing.md).
+6. `chelonia/pubsub/setIdentity` with the new contract's ID. From then on,
+   each SUB to it carries a shelter authorization signed with the `#sak`,
+   which shows the server that this connection belongs to the account. The
+   server only sends an account its own messages, like a warning that its
+   credits are running out, over such a connection. The app shows them at the
+   top until they are dismissed.
+7. Create the account's first list. See [sharing.md](sharing.md).
 
 ## Login
 
@@ -80,7 +86,9 @@ other three.
 4. `chelonia/contract/retain`. Syncing the contract decrypts `csk`, `cek` and
    `#sak` with the `iek` and stores them. That is the whole recovery.
 5. Throw the `iek` away.
-6. Load the `lists` slot and open each list in it.
+6. `chelonia/pubsub/setIdentity`, as in signup. Not before step 4, since the
+   `#sak` is not known until the contract syncs.
+7. Load the `lists` slot and open each list in it.
 
 A wrong password comes back from the server as a 500 rather than a clean
 failure, so the app cannot tell the two apart by the status. It goes by whether
@@ -90,7 +98,7 @@ rejected, and no answer means the server could not be reached.
 ## Reload
 
 None of the above. The keys and the contract state are already in the saved
-blob, so it only re-syncs.
+blob, so it only calls `chelonia/pubsub/setIdentity` and re-syncs.
 
 ## Changing the password
 

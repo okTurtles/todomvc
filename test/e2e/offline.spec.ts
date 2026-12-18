@@ -294,3 +294,28 @@ test('list controls are disabled while the server is unreachable', async ({ page
   await expect(page.locator('.list-note')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Add list' })).toBeEnabled()
 })
+
+// Logging out drops the writes that were never sent. One queued in another tab
+// is only in that tab's memory, so that tab has to drop it when it sees the
+// logout. Otherwise it stays in the browser and goes out at the next login.
+test('logging out in one tab drops the writes queued in another', async ({ context }) => {
+  const one = await context.newPage()
+  await signup(one)
+  const two = await context.newPage()
+  await two.goto('/app/')
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+
+  // Only this tab's todo write fails without an answer, so only it queues one
+  await two.route('**/kv/**', (route) => route.request().method() === 'POST'
+    ? route.abort('connectionfailed')
+    : route.continue())
+  await addTodo(two, 'queued in the other tab')
+  await expect(two.locator('.todo-status')).toContainText('Sending 1 change')
+  const queued = async () =>
+    await one.evaluate(() => localStorage.getItem('todomvc/pending-writes')) ?? ''
+  expect(await queued()).toContain('queued in the other tab')
+
+  await one.getByRole('button', { name: 'log out' }).click()
+  await expect(two.locator('.auth')).toBeVisible()
+  await expect.poll(queued).not.toContain('queued in the other tab')
+})

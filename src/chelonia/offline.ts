@@ -128,11 +128,13 @@ export function queueWrite (invocation: unknown[], write: Omit<PendingWrite, 'id
 export const retryPendingWrites = (): Promise<unknown> =>
   sbp('chelonia.persistentActions/retryAll')
 
+// For a logout. Cancelling also takes each write out of what is saved.
 export async function dropPendingWrites (): Promise<void> {
   isOurWrite = () => false
   for (const { id } of queuedActions()) {
     await sbp('chelonia.persistentActions/cancel', id)
   }
+  sbp('chelonia.persistentActions/unload')
   state.pendingWrites = []
   delete state.rejectedWrite
 }

@@ -40,7 +40,7 @@ import {
 } from './lists.ts'
 import { dropPendingWrites, loadOfflineQueue } from './offline.ts'
 import { sendRequest } from './requests.ts'
-import { clearSavedState, persistState, state } from './state.ts'
+import { clearSavedState, persistState, savedStateCleared, state, stopSaving } from './state.ts'
 import type { ContractID } from '../types.ts'
 
 // A password-derived or generated key, as @chelonia/crypto hands them back.
@@ -186,6 +186,7 @@ async function lookupUsername (username: string): Promise<ContractID | null> {
 
 export async function signup ({ username, password }: Credentials): Promise<ContractID> {
   assertUsername(username)
+  await loggingOut
   const [contractSalt, saltRegistrationToken] = await registerSalt(username, password)
 
   // Re-derivable at login, so never stored.
@@ -315,6 +316,7 @@ export async function signup ({ username, password }: Credentials): Promise<Cont
 
 export async function login ({ username, password }: Credentials): Promise<ContractID> {
   assertUsername(username)
+  await loggingOut
   const identityContractID = await lookupUsername(username)
   if (!identityContractID) throw new AuthError('Incorrect username or password.')
 
@@ -353,6 +355,9 @@ export async function restoreSession (): Promise<ContractID | null> {
   const identityContractID = state.loggedIn?.identityContractID
   if (!identityContractID) return null
 
+  // The keys are already saved, so the first SUB can carry the authorization.
+  // See enterSession.
+  sbp('chelonia/pubsub/setIdentity', identityContractID)
   await retainOrSync(identityContractID)
   sbp('chelonia/kv/refreshFilters')
   await loadListsAndQueue(identityContractID)
@@ -361,6 +366,11 @@ export async function restoreSession (): Promise<ContractID | null> {
 
 async function enterSession (identityContractID: ContractID): Promise<void> {
   state.loggedIn = { identityContractID }
+  // Each SUB to the identity contract now carries a shelter authorization, so
+  // the server can send this account its own messages (server-messages.ts).
+  // Only after retain: on login, the `#sak` that signs it comes out of the
+  // contract when it syncs. chelonia/reset in logout turns it off.
+  sbp('chelonia/pubsub/setIdentity', identityContractID)
   // The slot's `match` reads loggedIn, which Chelonia cannot watch.
   sbp('chelonia/kv/refreshFilters')
   await sbp('chelonia/contract/wait', [identityContractID])
@@ -510,15 +520,32 @@ export function currentUsername (): string | undefined {
     (state[identityContractID] as IdentityState | undefined)?.attributes?.username
 }
 
-export async function logout (): Promise<void> {
+// The login form shows as soon as `loggedIn` is gone, while chelonia/reset is
+// still running, and the reset aborts the requests made before it ends. So a
+// login or signup waits for the logout first.
+let loggingOut: Promise<void> = Promise.resolve()
+
+export function logout (): Promise<void> {
+  const done = endSession()
+  loggingOut = done.catch(() => {})
+  return done
+}
+
+async function endSession (): Promise<void> {
   // Unsent writes cannot go out without this account's keys.
   await dropPendingWrites()
-  sbp('chelonia.persistentActions/unload')
   // Stop saving before reset churns through the state, then start again for
   // whoever logs in next.
   clearSavedState()
+  await resetSession()
+}
+
+async function resetSession (): Promise<void> {
   delete state.loggedIn
+  delete state.serverMessages
   try {
+    // Also unsubscribes, so the server stops sending this account's own
+    // messages here
     await sbp('chelonia/reset', { contracts: {} })
     sbp('chelonia/kv/refreshFilters')
   } finally {
@@ -526,3 +553,18 @@ export async function logout (): Promise<void> {
     persistState()
   }
 }
+
+// Another tab logged out. This one still has the session in memory, so it
+// ends it too. Not what is saved, which that tab already cleared: saving here
+// before the reset would put the keys back. A write queued here is only in
+// this tab's memory, so only this tab can drop it.
+window.addEventListener('storage', (e) => {
+  if (!savedStateCleared(e)) return
+  stopSaving()
+  loggingOut = dropPendingWrites()
+    // Even if dropping failed, the session has to go
+    .finally(resetSession)
+    .catch((error) => {
+      console.error('[todomvc] could not end the session another tab logged out of', error)
+    })
+})
