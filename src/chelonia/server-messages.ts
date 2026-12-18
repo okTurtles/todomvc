@@ -37,8 +37,9 @@ export function serverMessageKey (message: ServerMessage): string {
 const dismissed = new BroadcastChannel('todomvc/dismissed-server-messages')
 
 function drop (key: string): void {
-  const kept = serverMessages().filter((shown) => serverMessageKey(shown) !== key)
-  if (kept.length !== serverMessages().length) state.serverMessages = kept
+  const shown = serverMessages()
+  const kept = shown.filter((message) => serverMessageKey(message) !== key)
+  if (kept.length !== shown.length) state.serverMessages = kept
 }
 
 export function watchServerMessages (): void {

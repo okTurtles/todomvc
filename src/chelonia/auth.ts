@@ -40,7 +40,7 @@ import {
 } from './lists.ts'
 import { dropPendingWrites, loadOfflineQueue } from './offline.ts'
 import { sendRequest } from './requests.ts'
-import { clearSavedState, persistState, state } from './state.ts'
+import { clearSavedState, persistState, savedStateCleared, state, stopSaving } from './state.ts'
 import type { ContractID } from '../types.ts'
 
 // A password-derived or generated key, as @chelonia/crypto hands them back.
@@ -538,9 +538,15 @@ async function endSession (): Promise<void> {
   // Stop saving before reset churns through the state, then start again for
   // whoever logs in next.
   clearSavedState()
+  await resetSession()
+}
+
+async function resetSession (): Promise<void> {
   delete state.loggedIn
   delete state.serverMessages
   try {
+    // Also unsubscribes, so the server stops sending this account's own
+    // messages here
     await sbp('chelonia/reset', { contracts: {} })
     sbp('chelonia/kv/refreshFilters')
   } finally {
@@ -548,3 +554,15 @@ async function endSession (): Promise<void> {
     persistState()
   }
 }
+
+// Another tab logged out. This one still has the session in memory, so it
+// ends it too. Not what is saved, which that tab already cleared: saving here
+// before the reset would put the keys back.
+window.addEventListener('storage', (e) => {
+  if (!savedStateCleared(e)) return
+  stopSaving()
+  sbp('chelonia.persistentActions/unload')
+  loggingOut = resetSession().catch((error) => {
+    console.error('[todomvc] could not end the session another tab logged out of', error)
+  })
+})

@@ -60,20 +60,18 @@ export function persistState (): void {
   }, { deep: true, flush: 'post' })
 }
 
+export function stopSaving (): void {
+  stopWatching?.()
+  stopWatching = null
+}
+
 // Stops saving as well as clearing. The watcher runs after the current render,
 // so leaving it on would write the state straight back.
 export function clearSavedState (): void {
-  stopWatching?.()
-  stopWatching = null
+  stopSaving()
   localStorage.removeItem(STORAGE_KEY)
 }
 
-// Another tab logged out. This one still has the session and its watcher, so
-// its next save would put the keys back. Drop the session here too.
-window.addEventListener('storage', (e) => {
-  if (e.key !== STORAGE_KEY || e.newValue !== null) return
-  stopWatching?.()
-  stopWatching = null
-  delete state.loggedIn
-  delete state.serverMessages
-})
+// Another tab logged out, which clears the saved state. See auth.ts.
+export const savedStateCleared = (e: StorageEvent): boolean =>
+  e.key === STORAGE_KEY && e.newValue === null

@@ -13,13 +13,13 @@ const UNKNOWN = 'You have a new message from the server.'
 
 type Sub = { channelID: string, authorization?: string }
 
-// Every SUB the page sends, on any socket it opens
-function watchSubs (page: Page): Sub[] {
+// Every SUB (or UNSUB) the page sends, on any socket it opens
+function watchSubs (page: Page, type = 'sub'): Sub[] {
   const subs: Sub[] = []
   page.on('websocket', (socket) => {
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(String(payload))
-      if (message.type === 'sub') subs.push(message)
+      if (message.type === type) subs.push(message)
     })
   })
   return subs
@@ -151,4 +151,28 @@ test('a message dismissed in one window goes from the others too', async ({ cont
   await three.goto('/app/')
   await expect(titles(three)).toHaveText(['saved from the second window'])
   await expect(three.locator('.server-message')).toHaveCount(0)
+})
+
+// Another tab logging out ends the session in this one too. Otherwise its
+// socket would still get the old account's own messages, and show them to
+// whoever logs in here next.
+test('logging out in one tab stops the messages in the others too', async ({ context }) => {
+  const one = await context.newPage()
+  await signup(one)
+  await expect.poll(() => identityOf(one)).toBeTruthy()
+  const identity = (await identityOf(one))!
+  const two = await context.newPage()
+  const unsubs = watchSubs(two, 'unsub')
+  await two.goto('/app/')
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+
+  await one.getByRole('button', { name: 'log out' }).click()
+  await expect(two.locator('.auth')).toBeVisible()
+  // The server sends the account its messages over that SUB
+  await expect.poll(() => unsubs.map((unsub) => unsub.channelID)).toContain(identity)
+
+  // Whoever logs in there next has a session of their own, saved as usual
+  const username = await signup(two)
+  await two.reload()
+  await expect(two.locator('.session')).toContainText(username)
 })
