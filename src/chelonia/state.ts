@@ -29,7 +29,7 @@ function loadSaved (): TodomvcState | null {
 }
 
 // Chelonia's root state: contract states, secret keys, the KV mirror at `_kv`,
-// and one field of our own, `loggedIn`.
+// and the fields of our own from the type above.
 //
 // Vue 3 tracks a `reactive()` object through a Proxy, so the default
 // reactiveSet and reactiveDel in chelonia/configure are correct. Chelonia

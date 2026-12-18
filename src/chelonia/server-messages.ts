@@ -25,13 +25,19 @@ export function serverMessageText (message: ServerMessage): string {
   return 'You have a new message from the server.'
 }
 
+// The same code, or the same text, is the same message. Not the words on
+// screen: every code this app does not know yet shows the same ones.
+export function serverMessageKey (message: ServerMessage): string {
+  return 'text' in message ? `text:${message.text}` : `code:${message.code}`
+}
+
 // Each window keeps its own copy of the state and saves all of it, so one
 // dismissed here would come back with the next save of a window that still
 // shows it. The windows tell each other instead.
 const dismissed = new BroadcastChannel('todomvc/dismissed-server-messages')
 
-function drop (text: string): void {
-  const kept = serverMessages().filter((shown) => serverMessageText(shown) !== text)
+function drop (key: string): void {
+  const kept = serverMessages().filter((shown) => serverMessageKey(shown) !== key)
   if (kept.length !== serverMessages().length) state.serverMessages = kept
 }
 
@@ -44,17 +50,14 @@ export function watchServerMessages (): void {
     if (!state.loggedIn) return
     // The credit warning comes again as the credits keep running low. Once on
     // screen is enough.
-    const text = serverMessageText(message)
-    if (serverMessages().some((shown) => serverMessageText(shown) === text)) return
+    const key = serverMessageKey(message)
+    if (serverMessages().some((shown) => serverMessageKey(shown) === key)) return
     state.serverMessages = [...serverMessages(), message]
   })
 }
 
-export function dismissServerMessage (index: number): void {
-  const message = serverMessages()[index]
-  if (!message) return
-  // Each text is shown once, so it names the message
-  const text = serverMessageText(message)
-  drop(text)
-  dismissed.postMessage(text)
+export function dismissServerMessage (message: ServerMessage): void {
+  const key = serverMessageKey(message)
+  drop(key)
+  dismissed.postMessage(key)
 }

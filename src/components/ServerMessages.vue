@@ -1,18 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import type { ServerMessage } from '@chelonia/lib/pubsub'
 import {
-  dismissServerMessage, serverMessages, serverMessageText
+  dismissServerMessage, serverMessageKey, serverMessages, serverMessageText
 } from '../chelonia/server-messages.ts'
 
-const texts = computed(() => serverMessages().map(serverMessageText))
+// The next message moves up into this one's place, so the second click of a
+// double-click would dismiss that one too
+function dismiss (event: MouseEvent, message: ServerMessage): void {
+  if (event.detail > 1) return
+  dismissServerMessage(message)
+}
 </script>
 
 <template>
   <!-- Always there, so a screen reader reads out a new one when it comes -->
   <div class="server-messages" aria-live="polite">
-    <p v-for="(text, index) in texts" :key="index" class="server-message">
-      <span>{{ text }}</span>
-      <button type="button" class="link" @click="dismissServerMessage(index)">dismiss</button>
+    <p v-for="message in serverMessages()" :key="serverMessageKey(message)" class="server-message">
+      <span>{{ serverMessageText(message) }}</span>
+      <button type="button" class="link" @click="dismiss($event, message)">dismiss</button>
     </p>
   </div>
 </template>

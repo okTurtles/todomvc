@@ -83,11 +83,13 @@ test('shows what the server sends, until it is dismissed', async ({ page }) => {
 
   // The server warns again while the credits keep running low, and once is
   // enough. Its admin's text is shown as it is, never as HTML. A code the app
-  // does not know yet still shows.
+  // does not know yet still shows, and two such codes are two messages even
+  // though they show the same words.
   serverSends({ code: 1000 })
   serverSends({ text: 'Down for <b>maintenance</b> on Saturday' })
   serverSends({ code: 1999 })
-  const all = [CREDITS, 'Down for <b>maintenance</b> on Saturday', UNKNOWN]
+  serverSends({ code: 2000 })
+  const all = [CREDITS, 'Down for <b>maintenance</b> on Saturday', UNKNOWN, UNKNOWN]
   await expect(messages).toHaveText(all)
   await expect(page.locator('.server-message b')).toHaveCount(0)
 
@@ -99,9 +101,15 @@ test('shows what the server sends, until it is dismissed', async ({ page }) => {
   await page.locator('.server-message', { hasText: CREDITS })
     .getByRole('button', { name: 'dismiss' }).click()
   await expect(messages).toHaveText(all.slice(1))
+
+  // The second click of a double-click must not dismiss the message that
+  // moved up into its place
+  await page.locator('.server-message', { hasText: 'maintenance' })
+    .getByRole('button', { name: 'dismiss' }).dblclick()
+  await expect(messages).toHaveText([UNKNOWN, UNKNOWN])
   await page.reload()
   await expect(page.locator('.session')).toContainText(username)
-  await expect(messages).toHaveText(all.slice(1))
+  await expect(messages).toHaveText([UNKNOWN, UNKNOWN])
 
   // They were for this account. Not for whoever logs in next, and neither is
   // one that comes in after logging out.
