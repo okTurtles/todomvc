@@ -186,6 +186,7 @@ async function lookupUsername (username: string): Promise<ContractID | null> {
 
 export async function signup ({ username, password }: Credentials): Promise<ContractID> {
   assertUsername(username)
+  await loggingOut
   const [contractSalt, saltRegistrationToken] = await registerSalt(username, password)
 
   // Re-derivable at login, so never stored.
@@ -315,6 +316,7 @@ export async function signup ({ username, password }: Credentials): Promise<Cont
 
 export async function login ({ username, password }: Credentials): Promise<ContractID> {
   assertUsername(username)
+  await loggingOut
   const identityContractID = await lookupUsername(username)
   if (!identityContractID) throw new AuthError('Incorrect username or password.')
 
@@ -518,7 +520,18 @@ export function currentUsername (): string | undefined {
     (state[identityContractID] as IdentityState | undefined)?.attributes?.username
 }
 
-export async function logout (): Promise<void> {
+// The login form shows as soon as `loggedIn` is gone, while chelonia/reset is
+// still running, and the reset aborts the requests made before it ends. So a
+// login or signup waits for the logout first.
+let loggingOut: Promise<void> = Promise.resolve()
+
+export function logout (): Promise<void> {
+  const done = endSession()
+  loggingOut = done.catch(() => {})
+  return done
+}
+
+async function endSession (): Promise<void> {
   // Unsent writes cannot go out without this account's keys.
   await dropPendingWrites()
   sbp('chelonia.persistentActions/unload')
