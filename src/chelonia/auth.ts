@@ -534,7 +534,6 @@ export function logout (): Promise<void> {
 async function endSession (): Promise<void> {
   // Unsent writes cannot go out without this account's keys.
   await dropPendingWrites()
-  sbp('chelonia.persistentActions/unload')
   // Stop saving before reset churns through the state, then start again for
   // whoever logs in next.
   clearSavedState()
@@ -557,12 +556,15 @@ async function resetSession (): Promise<void> {
 
 // Another tab logged out. This one still has the session in memory, so it
 // ends it too. Not what is saved, which that tab already cleared: saving here
-// before the reset would put the keys back.
+// before the reset would put the keys back. A write queued here is only in
+// this tab's memory, so only this tab can drop it.
 window.addEventListener('storage', (e) => {
   if (!savedStateCleared(e)) return
   stopSaving()
-  sbp('chelonia.persistentActions/unload')
-  loggingOut = resetSession().catch((error) => {
-    console.error('[todomvc] could not end the session another tab logged out of', error)
-  })
+  loggingOut = dropPendingWrites()
+    // Even if dropping failed, the session has to go
+    .finally(resetSession)
+    .catch((error) => {
+      console.error('[todomvc] could not end the session another tab logged out of', error)
+    })
 })
