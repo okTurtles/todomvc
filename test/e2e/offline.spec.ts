@@ -48,7 +48,9 @@ test('a change made while the server is unreachable is sent once it is back', as
 test('several queued writes all land, in the order they were made', async ({ page, context }) => {
   await signup(page)
   await addTodo(page, 'landed before going offline')
-  await expect(page.locator('.todo-status')).toBeHidden()
+  // Only on screen once the server has it. The status line counts queued
+  // writes, so it is already hidden while this one is still on its way.
+  await expect(titles(page)).toHaveText(['landed before going offline'])
 
   await context.setOffline(true)
   await expect(page.locator('.todo-notice')).toContainText('Not connected')
