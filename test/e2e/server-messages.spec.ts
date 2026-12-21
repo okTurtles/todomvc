@@ -1,11 +1,13 @@
 // Messages the server sends an account itself, like the warning that its
 // credits are running out. The server only sends them to a socket that showed
-// it is that account, so the first test checks the app does that. The others
-// hand the app messages exactly as the server sends them.
+// it is that account, so the first test checks the app does that. In the
+// second, the server sends one from its dashboard. The others hand the app
+// messages exactly as the server sends them.
 
 import { expect, test } from '@playwright/test'
-import type { Page, WebSocketRoute } from '@playwright/test'
+import type { APIRequestContext, Page, WebSocketRoute } from '@playwright/test'
 import { addTodo, login, signup, titles } from './helpers.ts'
+import { DASHBOARD_PASSWORD, DASHBOARD_PORT } from './ports.ts'
 
 const CREDITS = 'You are running out of credits and if you do not refill soon, ' +
   'your data is at risk of deletion.'
@@ -56,6 +58,42 @@ test('the app tells the server which account is logged in', async ({ page }) => 
   await login(page, username)
   await expect(page.locator('.session')).toContainText(username)
   await expect.poll(authorized).toEqual([identity])
+})
+
+// What the admin sends from the Users page of chel's dashboard. It goes to
+// every account on the server.
+async function sendFromDashboard (request: APIRequestContext, text: string): Promise<void> {
+  const response = await request.post(`http://127.0.0.1:${DASHBOARD_PORT}/api/messages`, {
+    // Any user name works, only the password is checked
+    headers: { authorization: `Basic ${btoa(`admin:${DASHBOARD_PASSWORD}`)}` },
+    data: { text }
+  })
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toMatchObject({ failed: 0 })
+}
+
+test('shows a message sent from the server dashboard', async ({ page, request }) => {
+  const unsubs = watchSubs(page, 'unsub')
+  const username = await signup(page)
+  await expect.poll(() => identityOf(page)).toBeTruthy()
+  const identity = (await identityOf(page))!
+  const messages = page.locator('.server-message span')
+
+  await sendFromDashboard(request, 'Down for maintenance on Saturday')
+  await expect(messages).toHaveText(['Down for maintenance on Saturday'])
+
+  // Sent while logged out, it waits on the server and comes with the next
+  // login. So it is sent after the UNSUB, which tells the server this socket
+  // is not the account anymore. Before that it would come at once, and the
+  // app would drop it.
+  await page.getByRole('button', { name: 'log out' }).click()
+  await expect(page.locator('.auth')).toBeVisible()
+  await expect.poll(() => unsubs.map((unsub) => unsub.channelID)).toContain(identity)
+  await sendFromDashboard(request, 'Back up on Sunday')
+  await login(page, username)
+  await expect(page.locator('.session')).toContainText(username)
+  // The first one went at logout, and the server sent it only once
+  await expect(messages).toHaveText(['Back up on Sunday'])
 })
 
 // The server's own messages on the socket the app already has. Code 1000 comes

@@ -94,9 +94,10 @@ To run the app where others can try it, see [docs/hosting.md](docs/hosting.md).
   part, so the owner has to be online with the app open until the request is
   answered. Message by message in [docs/sharing.md](docs/sharing.md).
 - **Messages from the server.** The server can send an account messages of
-  its own, like a warning that its credits are running out. It only sends them
-  to browsers that prove they are logged in to that account, which the app
-  does with `chelonia/pubsub/setIdentity`. They show at the top until they are
+  its own, like a warning that its credits are running out, or a notice its
+  admin sends from chel's dashboard. It only sends them to browsers that prove
+  they are logged in to that account, which the app does with
+  `chelonia/pubsub/setIdentity`. They show at the top until they are
   dismissed.
 - **The saved session** is plain JSON in `localStorage`, secret keys included.
   Fine for a local demo, wrong for anything real.
