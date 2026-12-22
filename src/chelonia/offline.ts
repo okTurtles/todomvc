@@ -131,10 +131,16 @@ export const retryPendingWrites = (): Promise<unknown> =>
 // For a logout. Cancelling also takes each write out of what is saved.
 export async function dropPendingWrites (): Promise<void> {
   isOurWrite = () => false
-  for (const { id } of queuedActions()) {
-    await sbp('chelonia.persistentActions/cancel', id)
+  try {
+    for (const { id } of queuedActions()) {
+      await sbp('chelonia.persistentActions/cancel', id)
+    }
+  } finally {
+    // Saving the queue without them can fail, and then they are still in
+    // memory and in localStorage. None of them may go out after the logout.
+    sbp('chelonia.persistentActions/unload')
+    localStorage.removeItem(QUEUE_KEY)
+    state.pendingWrites = []
+    delete state.rejectedWrite
   }
-  sbp('chelonia.persistentActions/unload')
-  state.pendingWrites = []
-  delete state.rejectedWrite
 }

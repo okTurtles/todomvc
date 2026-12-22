@@ -279,6 +279,41 @@ test('logging out with writes still queued warns, and drops them once confirmed'
   await expect(titles(page)).toHaveText(['written while connected'])
 })
 
+// Dropping the writes saves the queue without them, and that can fail. The
+// logout still has to end the session, and the write must not go out later.
+test('logging out ends the session even when the queued writes cannot be saved', async ({ page, context }) => {
+  const username = await signup(page)
+  await context.setOffline(true)
+  await expect(page.locator('.todo-notice')).toContainText('Not connected')
+  await addTodo(page, 'never sent')
+  await expect(page.locator('.todo-notice')).toContainText('1 waiting')
+
+  // Like a full localStorage, but only for the queue
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'todomvc/pending-writes') throw new DOMException('Full', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    }
+  })
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'log out' }).click()
+  await expect(loginForm(page)).toBeVisible()
+  const saved = (key: string) => page.evaluate((key) => localStorage.getItem(key), key)
+  expect(await saved('todomvc/chelonia-state')).toBeNull()
+  expect(await saved('todomvc/pending-writes')).toBeNull()
+
+  // A new write goes behind any still queued, so once it lands, a leftover
+  // one would have landed too
+  await context.setOffline(false)
+  await login(page, username)
+  await expect(page.locator('.list-tabs button')).toHaveText(['My todos'])
+  await addTodo(page, 'written after logging in again')
+  await expect(page.locator('.todo-status')).toBeHidden()
+  await page.reload()
+  await expect(titles(page)).toHaveText(['written after logging in again'])
+})
+
 test('list controls are disabled while the server is unreachable', async ({ page, context }) => {
   await signup(page)
 

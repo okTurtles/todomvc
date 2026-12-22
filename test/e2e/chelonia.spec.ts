@@ -2,7 +2,7 @@
 // go through the KV slot, and two browsers really converge.
 
 import { expect, test } from '@playwright/test'
-import { PASSWORD, addTodo, login, newUsername, signup, titles } from './helpers.ts'
+import { PASSWORD, addTodo, login, loginForm, newUsername, signup, titles } from './helpers.ts'
 
 test('a session survives a reload', async ({ page }) => {
   await signup(page)
@@ -69,6 +69,50 @@ test('logging out in one tab does not let another tab save the session back',
     const saved = await two.evaluate(() => localStorage.getItem('todomvc/chelonia-state'))
     expect(saved).toBeNull()
   })
+
+// A tab with no session has nothing to end when another tab logs out. It may
+// be logging in, and a reset there would abort that login's requests.
+test('logging out in one tab does not break a login in another', async ({ context }) => {
+  const one = await context.newPage()
+  const username = await signup(one)
+  const two = await context.newPage()
+  await two.goto('/app/')
+  await expect(two.locator('.session')).toContainText(username)
+
+  // Logged out in both, then in again only in the first
+  await two.getByRole('button', { name: 'log out' }).click()
+  await expect(loginForm(one)).toBeVisible()
+  await login(one, username)
+  await expect(one.locator('.session')).toContainText(username)
+  await expect(loginForm(two)).toBeVisible()
+
+  // The second tab's login waits at its first request until the first tab
+  // has logged out and the second has seen it
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let lookups = 0
+  await two.route('**/name/**', async (route) => {
+    lookups++
+    await held
+    await route.continue().catch(() => {})
+  })
+  await two.evaluate(() => {
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'todomvc/chelonia-state' && e.newValue === null) {
+        document.body.dataset.sawLogout = 'yes'
+      }
+    })
+  })
+  await login(two, username)
+  await expect.poll(() => lookups).toBe(1)
+  await one.getByRole('button', { name: 'log out' }).click()
+  await expect(loginForm(one)).toBeVisible()
+  await expect(two.locator('body')).toHaveAttribute('data-saw-logout', 'yes')
+  release()
+
+  await expect(two.locator('.session')).toContainText(username)
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+})
 
 test('a wrong password and an unknown user look the same', async ({ page }) => {
   const username = await signup(page)
