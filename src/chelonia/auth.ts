@@ -40,6 +40,7 @@ import {
 } from './lists.ts'
 import { dropPendingWrites, loadOfflineQueue } from './offline.ts'
 import { sendRequest } from './requests.ts'
+import { askWindowsForMessages } from './server-messages.ts'
 import { clearSavedState, persistState, savedStateCleared, state, stopSaving } from './state.ts'
 import type { ContractID } from '../types.ts'
 
@@ -371,6 +372,7 @@ async function enterSession (identityContractID: ContractID): Promise<void> {
   // Only after retain: on login, the `#sak` that signs it comes out of the
   // contract when it syncs. chelonia/reset in logout turns it off.
   sbp('chelonia/pubsub/setIdentity', identityContractID)
+  askWindowsForMessages()
   // The slot's `match` reads loggedIn, which Chelonia cannot watch.
   sbp('chelonia/kv/refreshFilters')
   await sbp('chelonia/contract/wait', [identityContractID])
@@ -526,22 +528,18 @@ export function currentUsername (): string | undefined {
 let loggingOut: Promise<void> = Promise.resolve()
 
 export function logout (): Promise<void> {
-  const done = endSession()
-  loggingOut = done.catch(() => {})
-  return done
+  clearSavedState()
+  return endSession()
 }
 
-async function endSession (): Promise<void> {
-  try {
-    // Unsent writes cannot go out without this account's keys.
-    await dropPendingWrites()
-  } finally {
-    // Even if dropping them failed, the session has to go. Stop saving before
-    // reset churns through the state, then start again for whoever logs in
-    // next.
-    clearSavedState()
-    await resetSession()
-  }
+// Saving has to be off before this, since reset churns through the state.
+// resetSession turns it on again for whoever logs in next.
+function endSession (): Promise<void> {
+  // Unsent writes cannot go out without this account's keys. Even if dropping
+  // them fails, the session has to go.
+  const done = dropPendingWrites().finally(resetSession)
+  loggingOut = done.catch(() => {})
+  return done
 }
 
 async function resetSession (): Promise<void> {
@@ -568,10 +566,7 @@ async function resetSession (): Promise<void> {
 window.addEventListener('storage', (e) => {
   if (!savedStateCleared(e) || !state.loggedIn) return
   stopSaving()
-  loggingOut = dropPendingWrites()
-    // Even if dropping failed, the session has to go
-    .finally(resetSession)
-    .catch((error) => {
-      console.error('[todomvc] could not end the session another tab logged out of', error)
-    })
+  endSession().catch((error) => {
+    console.error('[todomvc] could not end the session another tab logged out of', error)
+  })
 })

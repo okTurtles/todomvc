@@ -191,6 +191,96 @@ test('a message dismissed in one window goes from the others too', async ({ cont
   await expect(three.locator('.server-message')).toHaveCount(0)
 })
 
+// The server forgets a message once one window has it, so a window that was
+// reconnecting just then never gets it from there. It would save the state
+// without it, and the message would be gone.
+test('a message that reaches only one window shows in the others too', async ({ context }) => {
+  const one = await context.newPage()
+  const sendOne = await routeSocket(one)
+  const username = await signup(one)
+  const two = await context.newPage()
+  await two.goto('/app/')
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+
+  sendOne({ text: 'Down on Saturday' })
+  await expect(one.locator('.server-message span')).toHaveText(['Down on Saturday'])
+  await expect(two.locator('.server-message span')).toHaveText(['Down on Saturday'])
+
+  // Only the second window is left to save
+  await one.close()
+  await addTodo(two, 'saved from the second window')
+  await expect(titles(two)).toHaveText(['saved from the second window'])
+  await two.reload()
+  await expect(two.locator('.session')).toContainText(username)
+  await expect(two.locator('.server-message span')).toHaveText(['Down on Saturday'])
+})
+
+// Same, for a window that was still on the login form when it came
+test('a window that logs in later shows the messages the others still have', async ({ context }) => {
+  const one = await context.newPage()
+  const sendOne = await routeSocket(one)
+  const two = await context.newPage()
+  await two.goto('/app/')
+  await expect(two.locator('.auth')).toBeVisible()
+  const username = await signup(one)
+  sendOne({ text: 'Down on Saturday' })
+  sendOne({ code: 1000 })
+  await expect(one.locator('.server-message span')).toHaveText(['Down on Saturday', CREDITS])
+
+  await login(two, username)
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+  await expect(two.locator('.server-message span')).toHaveText(['Down on Saturday', CREDITS])
+
+  await one.close()
+  await addTodo(two, 'saved from the second window')
+  await expect(titles(two)).toHaveText(['saved from the second window'])
+  await two.reload()
+  await expect(two.locator('.session')).toContainText(username)
+  await expect(two.locator('.server-message span')).toHaveText(['Down on Saturday', CREDITS])
+})
+
+// Two windows that were both on the login form can end up on two accounts
+test('windows on different accounts keep their messages apart', async ({ context }) => {
+  const one = await context.newPage()
+  const sendOne = await routeSocket(one)
+  const two = await context.newPage()
+  const sendTwo = await routeSocket(two)
+  await two.goto('/app/')
+  await expect(two.locator('.auth')).toBeVisible()
+  await signup(one)
+  await signup(two)
+
+  sendOne({ code: 1000 })
+  sendTwo({ code: 1000 })
+  sendOne({ text: 'Only for the first account' })
+  await expect(one.locator('.server-message span')).toHaveText([CREDITS, 'Only for the first account'])
+  await expect(two.locator('.server-message span')).toHaveText([CREDITS])
+
+  await one.locator('.server-message', { hasText: CREDITS })
+    .getByRole('button', { name: 'dismiss' }).click()
+  await expect(one.locator('.server-message span')).toHaveText(['Only for the first account'])
+  // By the time this one shows, the second window has heard of it too
+  sendTwo({ text: 'Only for the second account' })
+  await expect(two.locator('.server-message span')).toHaveText([CREDITS, 'Only for the second account'])
+})
+
+// An admin can write several lines on the dashboard, and paste a link
+test('a long link and line breaks in a message fit on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  const serverSends = await routeSocket(page)
+  await signup(page)
+  const text = 'Two things:\n  - Down on Saturday\n  - Back on Sunday\n' +
+    'https://github.com/okTurtles/chel/issues/139#issuecomment-7170212795'
+  serverSends({ text })
+
+  const message = page.locator('.server-message span')
+  await expect(message).toBeVisible()
+  // What is on screen, where a line break or an indent could be lost
+  expect(await message.innerText()).toBe(text)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await expect(page.getByRole('button', { name: 'dismiss' })).toBeInViewport({ ratio: 1 })
+})
+
 // Another tab logging out ends the session in this one too. Otherwise its
 // socket would still get the old account's own messages, and show them to
 // whoever logs in here next.

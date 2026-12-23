@@ -335,7 +335,7 @@ test('list controls are disabled while the server is unreachable', async ({ page
 // Logging out drops the writes that were never sent. One queued in another tab
 // is only in that tab's memory, so that tab has to drop it when it sees the
 // logout. Otherwise it stays in the browser and goes out at the next login.
-test('logging out in one tab drops the writes queued in another', async ({ context }) => {
+test('logging out in one tab warns about the writes queued in another, and drops them', async ({ context }) => {
   const one = await context.newPage()
   await signup(one)
   const two = await context.newPage()
@@ -352,7 +352,11 @@ test('logging out in one tab drops the writes queued in another', async ({ conte
     await one.evaluate(() => localStorage.getItem('todomvc/pending-writes')) ?? ''
   expect(await queued()).toContain('queued in the other tab')
 
+  // This tab has nothing queued, and still has to say what is about to be lost
+  let asked = ''
+  one.once('dialog', (dialog) => { asked = dialog.message(); dialog.accept() })
   await one.getByRole('button', { name: 'log out' }).click()
   await expect(two.locator('.auth')).toBeVisible()
+  expect(asked).toContain('1 change made offline will be lost')
   await expect.poll(queued).not.toContain('queued in the other tab')
 })

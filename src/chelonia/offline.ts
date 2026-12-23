@@ -26,6 +26,13 @@ type QueuedAction = {
 export const pendingWrites = (): readonly PendingWrite[] => state.pendingWrites ?? NO_WRITES
 export const rejectedWriteMessage = (): string => state.rejectedWrite ?? ''
 
+// For the warning before a logout, which drops the writes of every window. This
+// window only knows its own. The saved queue is from whichever changed it last.
+export function unsentWriteCount (): number {
+  const saved = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]') as unknown[]
+  return Math.max(pendingWrites().length, saved.length)
+}
+
 // Set when a session opens. `load` retries every stored write before we get a
 // chance to filter them, so the failure handler needs this to tell one of ours
 // from one left behind by whoever used this browser before.

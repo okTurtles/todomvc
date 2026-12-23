@@ -7,6 +7,7 @@ import sbp from '@sbp/sbp'
 import { PUBSUB_SERVER_MESSAGE, SERVER_MESSAGE_CODE } from '@chelonia/lib/pubsub'
 import type { ServerMessage } from '@chelonia/lib/pubsub'
 import { state } from './state.ts'
+import type { ContractID } from '../types.ts'
 
 const NO_MESSAGES: readonly ServerMessage[] = Object.freeze([])
 
@@ -31,10 +32,25 @@ export function serverMessageKey (message: ServerMessage): string {
   return 'text' in message ? `text:${message.text}` : `code:${message.code}`
 }
 
-// Each window keeps its own copy of the state and saves all of it, so one
-// dismissed here would come back with the next save of a window that still
-// shows it. The windows tell each other instead.
-const dismissed = new BroadcastChannel('todomvc/dismissed-server-messages')
+// Each window keeps its own copy of the state and saves all of it. So a message
+// only this window got would be lost with the next save of another one, and one
+// dismissed here would come back. The windows tell each other instead, and say
+// for which account, since they can be on different ones.
+type WindowUpdate = { shown: ServerMessage } | { dismissed: string } | { loggedIn: true }
+const windows = new BroadcastChannel('todomvc/server-messages')
+
+function tellWindows (update: WindowUpdate): void {
+  const account = state.loggedIn?.identityContractID
+  if (account) windows.postMessage({ account, ...update })
+}
+
+function show (message: ServerMessage): void {
+  // The credit warning comes again as the credits keep running low. Once on
+  // screen is enough.
+  const key = serverMessageKey(message)
+  if (serverMessages().some((shown) => serverMessageKey(shown) === key)) return
+  state.serverMessages = [...serverMessages(), message]
+}
 
 function drop (key: string): void {
   const shown = serverMessages()
@@ -43,22 +59,27 @@ function drop (key: string): void {
 }
 
 export function watchServerMessages (): void {
-  dismissed.onmessage = ({ data }) => {
-    if (typeof data === 'string') drop(data)
+  windows.onmessage = ({ data }: MessageEvent<WindowUpdate & { account: ContractID }>) => {
+    if (data.account !== state.loggedIn?.identityContractID) return
+    if ('shown' in data) show(data.shown)
+    else if ('dismissed' in data) drop(data.dismissed)
+    // Copied, because what comes out of the reactive state cannot be posted
+    else for (const message of serverMessages()) tellWindows({ shown: { ...message } })
   }
   sbp('okTurtles.events/on', PUBSUB_SERVER_MESSAGE, (_client: unknown, message: ServerMessage) => {
     // One that comes in while logging out is not for whoever logs in next
     if (!state.loggedIn) return
-    // The credit warning comes again as the credits keep running low. Once on
-    // screen is enough.
-    const key = serverMessageKey(message)
-    if (serverMessages().some((shown) => serverMessageKey(shown) === key)) return
-    state.serverMessages = [...serverMessages(), message]
+    show(message)
+    tellWindows({ shown: message })
   })
 }
+
+// For a login. The server does not send again what another window already has,
+// so that window answers with the messages it still shows.
+export const askWindowsForMessages = (): void => tellWindows({ loggedIn: true })
 
 export function dismissServerMessage (message: ServerMessage): void {
   const key = serverMessageKey(message)
   drop(key)
-  dismissed.postMessage(key)
+  tellWindows({ dismissed: key })
 }

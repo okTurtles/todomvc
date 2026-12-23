@@ -23,6 +23,6 @@ export {
   changePassword, currentUsername, deleteAccount, login, logout, signup
 } from './auth.ts'
 export { AuthError } from './errors.ts'
-export { pendingWrites } from './offline.ts'
+export { unsentWriteCount } from './offline.ts'
 export { connection } from './connection.ts'
 export { state } from './state.ts'
