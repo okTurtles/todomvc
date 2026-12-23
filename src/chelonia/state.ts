@@ -1,11 +1,12 @@
 import sbp from '@sbp/sbp'
 import { reactive, watch } from 'vue'
 import type { ChelRootState } from '@chelonia/lib/types'
+import type { ServerMessage } from '@chelonia/lib/pubsub'
 import type { LoggedIn, PendingWrite } from '../types.ts'
 
 const STORAGE_KEY = 'todomvc/chelonia-state'
 
-// Chelonia's root state plus the three fields this app adds. All optional:
+// Chelonia's root state plus the four fields this app adds. All optional:
 // each one is deleted or absent until something sets it.
 export type TodomvcState = ChelRootState & {
   loggedIn?: LoggedIn
@@ -13,6 +14,8 @@ export type TodomvcState = ChelRootState & {
   // sent, and the notice about one it refused. See offline.ts.
   pendingWrites?: readonly PendingWrite[]
   rejectedWrite?: string
+  // What the server sent this account, until dismissed. See server-messages.ts.
+  serverMessages?: readonly ServerMessage[]
 }
 
 function loadSaved (): TodomvcState | null {
@@ -26,7 +29,7 @@ function loadSaved (): TodomvcState | null {
 }
 
 // Chelonia's root state: contract states, secret keys, the KV mirror at `_kv`,
-// and one field of our own, `loggedIn`.
+// and the fields of our own from the type above.
 //
 // Vue 3 tracks a `reactive()` object through a Proxy, so the default
 // reactiveSet and reactiveDel in chelonia/configure are correct. Chelonia
@@ -57,19 +60,18 @@ export function persistState (): void {
   }, { deep: true, flush: 'post' })
 }
 
+export function stopSaving (): void {
+  stopWatching?.()
+  stopWatching = null
+}
+
 // Stops saving as well as clearing. The watcher runs after the current render,
 // so leaving it on would write the state straight back.
 export function clearSavedState (): void {
-  stopWatching?.()
-  stopWatching = null
+  stopSaving()
   localStorage.removeItem(STORAGE_KEY)
 }
 
-// Another tab logged out. This one still has the session and its watcher, so
-// its next save would put the keys back. Drop the session here too.
-window.addEventListener('storage', (e) => {
-  if (e.key !== STORAGE_KEY || e.newValue !== null) return
-  stopWatching?.()
-  stopWatching = null
-  delete state.loggedIn
-})
+// Another tab logged out, which clears the saved state. See auth.ts.
+export const savedStateCleared = (e: StorageEvent): boolean =>
+  e.key === STORAGE_KEY && e.newValue === null

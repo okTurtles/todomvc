@@ -287,6 +287,26 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
 }
 
+/* What the server sent this account, on top of every screen */
+.server-message {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* An admin's text keeps its line breaks, and a long link must not push the
+   button off a phone's screen */
+.server-message span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Todos */
 
 .todos {

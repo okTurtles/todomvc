@@ -48,7 +48,9 @@ test('a change made while the server is unreachable is sent once it is back', as
 test('several queued writes all land, in the order they were made', async ({ page, context }) => {
   await signup(page)
   await addTodo(page, 'landed before going offline')
-  await expect(page.locator('.todo-status')).toBeHidden()
+  // Only on screen once the server has it. The status line counts queued
+  // writes, so it is already hidden while this one is still on its way.
+  await expect(titles(page)).toHaveText(['landed before going offline'])
 
   await context.setOffline(true)
   await expect(page.locator('.todo-notice')).toContainText('Not connected')
@@ -277,6 +279,41 @@ test('logging out with writes still queued warns, and drops them once confirmed'
   await expect(titles(page)).toHaveText(['written while connected'])
 })
 
+// Dropping the writes saves the queue without them, and that can fail. The
+// logout still has to end the session, and the write must not go out later.
+test('logging out ends the session even when the queued writes cannot be saved', async ({ page, context }) => {
+  const username = await signup(page)
+  await context.setOffline(true)
+  await expect(page.locator('.todo-notice')).toContainText('Not connected')
+  await addTodo(page, 'never sent')
+  await expect(page.locator('.todo-notice')).toContainText('1 waiting')
+
+  // Like a full localStorage, but only for the queue
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'todomvc/pending-writes') throw new DOMException('Full', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    }
+  })
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'log out' }).click()
+  await expect(loginForm(page)).toBeVisible()
+  const saved = (key: string) => page.evaluate((key) => localStorage.getItem(key), key)
+  expect(await saved('todomvc/chelonia-state')).toBeNull()
+  expect(await saved('todomvc/pending-writes')).toBeNull()
+
+  // A new write goes behind any still queued, so once it lands, a leftover
+  // one would have landed too
+  await context.setOffline(false)
+  await login(page, username)
+  await expect(page.locator('.list-tabs button')).toHaveText(['My todos'])
+  await addTodo(page, 'written after logging in again')
+  await expect(page.locator('.todo-status')).toBeHidden()
+  await page.reload()
+  await expect(titles(page)).toHaveText(['written after logging in again'])
+})
+
 test('list controls are disabled while the server is unreachable', async ({ page, context }) => {
   await signup(page)
 
@@ -293,4 +330,33 @@ test('list controls are disabled while the server is unreachable', async ({ page
   await context.setOffline(false)
   await expect(page.locator('.list-note')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Add list' })).toBeEnabled()
+})
+
+// Logging out drops the writes that were never sent. One queued in another tab
+// is only in that tab's memory, so that tab has to drop it when it sees the
+// logout. Otherwise it stays in the browser and goes out at the next login.
+test('logging out in one tab warns about the writes queued in another, and drops them', async ({ context }) => {
+  const one = await context.newPage()
+  await signup(one)
+  const two = await context.newPage()
+  await two.goto('/app/')
+  await expect(two.locator('.list-tabs button')).toHaveText(['My todos'])
+
+  // Only this tab's todo write fails without an answer, so only it queues one
+  await two.route('**/kv/**', (route) => route.request().method() === 'POST'
+    ? route.abort('connectionfailed')
+    : route.continue())
+  await addTodo(two, 'queued in the other tab')
+  await expect(two.locator('.todo-status')).toContainText('Sending 1 change')
+  const queued = async () =>
+    await one.evaluate(() => localStorage.getItem('todomvc/pending-writes')) ?? ''
+  expect(await queued()).toContain('queued in the other tab')
+
+  // This tab has nothing queued, and still has to say what is about to be lost
+  let asked = ''
+  one.once('dialog', (dialog) => { asked = dialog.message(); dialog.accept() })
+  await one.getByRole('button', { name: 'log out' }).click()
+  await expect(two.locator('.auth')).toBeVisible()
+  expect(asked).toContain('1 change made offline will be lost')
+  await expect.poll(queued).not.toContain('queued in the other tab')
 })

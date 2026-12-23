@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PropType } from 'vue'
-import { currentUsername, logout, pendingWrites, state } from '../chelonia/index.ts'
+import { currentUsername, logout, state, unsentWriteCount } from '../chelonia/index.ts'
 import { currentLists, listIsPending, readInvite } from '../chelonia/lists.ts'
 import type { ContractID, Lists } from '../types.ts'
 import { resetExplainer } from '../explainer.ts'
@@ -10,6 +10,7 @@ import AuthView from './AuthView.vue'
 import Explainer from './Explainer.vue'
 import JoinView from './JoinView.vue'
 import ListsBar from './ListsBar.vue'
+import ServerMessages from './ServerMessages.vue'
 import TodoApp from './TodoApp.vue'
 
 const props = defineProps({
@@ -56,7 +57,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
 
 async function onLogout (): Promise<void> {
   // Logging out drops this account's keys, so a queued write can never be sent.
-  const waiting = pendingWrites().length
+  const waiting = unsentWriteCount()
   if (waiting && !window.confirm(
     `${waiting} change${waiting === 1 ? '' : 's'} made offline will be lost. Log out anyway?`
   )) return
@@ -76,6 +77,7 @@ async function onLogout (): Promise<void> {
       reload this page.
     </p>
     <template v-else-if="loggedIn">
+      <ServerMessages />
       <JoinView v-if="invite" :invite="invite" @done="onJoined" />
       <AccountPanel v-else-if="showAccount" @close="showAccount = false" />
       <template v-else>

@@ -26,6 +26,13 @@ type QueuedAction = {
 export const pendingWrites = (): readonly PendingWrite[] => state.pendingWrites ?? NO_WRITES
 export const rejectedWriteMessage = (): string => state.rejectedWrite ?? ''
 
+// For the warning before a logout, which drops the writes of every window. This
+// window only knows its own. The saved queue is from whichever changed it last.
+export function unsentWriteCount (): number {
+  const saved = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]') as unknown[]
+  return Math.max(pendingWrites().length, saved.length)
+}
+
 // Set when a session opens. `load` retries every stored write before we get a
 // chance to filter them, so the failure handler needs this to tell one of ours
 // from one left behind by whoever used this browser before.
@@ -128,11 +135,19 @@ export function queueWrite (invocation: unknown[], write: Omit<PendingWrite, 'id
 export const retryPendingWrites = (): Promise<unknown> =>
   sbp('chelonia.persistentActions/retryAll')
 
+// For a logout. Cancelling also takes each write out of what is saved.
 export async function dropPendingWrites (): Promise<void> {
   isOurWrite = () => false
-  for (const { id } of queuedActions()) {
-    await sbp('chelonia.persistentActions/cancel', id)
+  try {
+    for (const { id } of queuedActions()) {
+      await sbp('chelonia.persistentActions/cancel', id)
+    }
+  } finally {
+    // Saving the queue without them can fail, and then they are still in
+    // memory and in localStorage. None of them may go out after the logout.
+    sbp('chelonia.persistentActions/unload')
+    localStorage.removeItem(QUEUE_KEY)
+    state.pendingWrites = []
+    delete state.rejectedWrite
   }
-  state.pendingWrites = []
-  delete state.rejectedWrite
 }

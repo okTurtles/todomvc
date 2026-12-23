@@ -10,7 +10,7 @@ import { rm, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { chel } from '../../scripts/chel.ts'
-import { DASHBOARD_PORT, PORT } from './ports.ts'
+import { DASHBOARD_PASSWORD, DASHBOARD_PORT, PORT } from './ports.ts'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const workDir = path.join(root, 'data/e2e')
@@ -25,6 +25,8 @@ await writeFile(path.join(workDir, 'chel.toml'), `server_id = "${randomUUID()}"
 host = "127.0.0.1"
 port = ${PORT}
 dashboardPort = ${DASHBOARD_PORT}
+# server-messages.spec.ts sends messages from it
+dashboardAdminPassword = "${DASHBOARD_PASSWORD}"
 
 [database]
 backend = "sqlite"
